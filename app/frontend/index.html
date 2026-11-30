@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo Docker</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f6f2fb; color: #1d1d1d; }
+    header { background: #2e004f; color: #fff; padding: 20px 32px; }
+    main { max-width: 640px; margin: 32px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 20px 24px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+    .ok { color: #1b7f3b; font-weight: bold; }
+    .error { color: #b3261e; font-weight: bold; }
+    dt { font-weight: bold; margin-top: 10px; }
+    dd { margin: 2px 0 0; }
+    button { margin-top: 16px; padding: 8px 16px; border: 0; border-radius: 6px; background: #7c00ff; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header><h1>Demo de contenedores</h1></header>
+  <main>
+    <div class="card">
+      <p id="estado">Consultando al backend...</p>
+      <dl id="datos"></dl>
+      <button id="recargar" type="button">Volver a consultar</button>
+    </div>
+  </main>
+  <script>
+    async function consultar() {
+      const estado = document.getElementById('estado');
+      const datos = document.getElementById('datos');
+      datos.innerHTML = '';
+      estado.className = '';
+      estado.textContent = 'Consultando al backend...';
+      try {
+        const r = await fetch('/api/info');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const info = await r.json();
+        estado.className = 'ok';
+        estado.textContent = 'Frontend y backend conectados';
+        for (const [k, v] of Object.entries(info)) {
+          const dt = document.createElement('dt'); dt.textContent = k;
+          const dd = document.createElement('dd'); dd.textContent = String(v);
+          datos.append(dt, dd);
+        }
+      } catch (e) {
+        estado.className = 'error';
+        estado.textContent = 'No se pudo llegar al backend (' + e.message + ')';
+      }
+    }
+    document.getElementById('recargar').addEventListener('click', consultar);
+    consultar();
+  </script>
+</body>
+</html>

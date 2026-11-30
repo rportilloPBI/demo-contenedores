@@ -1,0 +1,115 @@
+name: Pipeline de la aplicación
+
+# Se dispara solo cuando alguien guarda un cambio en la aplicación.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/pipeline.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # GitHub se identifica ante Azure sin contraseñas guardadas
+  contents: read
+
+env:
+  # El número de build lo pone el pipeline: sube solo en cada ejecución.
+  ETIQUETA: 1.0.0-b${{ github.run_number }}
+  REGISTRO: ${{ vars.ACR_NAME }}.azurecr.io
+  GRUPO: ${{ vars.RESOURCE_GROUP }}
+
+jobs:
+  pruebas:
+    name: 1. Pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revisar el código
+        run: python3 -c "import ast; ast.parse(open('app/backend/app.py', encoding='utf-8').read()); print('Código correcto')"
+      - name: Comprobar que la aplicación responde
+        run: |
+          python3 app/backend/app.py &
+          sleep 3
+          curl --fail --silent http://127.0.0.1:8000/api/health
+          echo
+          echo "La aplicación responde"
+
+  construir:
+    name: 2. Construir y publicar en el registro
+    needs: pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Entrar al registro (ACR)
+        run: az acr login --name ${{ vars.ACR_NAME }}
+      - name: Construir las imágenes
+        run: |
+          docker build -t $REGISTRO/platform/demo-api:$ETIQUETA app/backend
+          docker build -t $REGISTRO/platform/demo-web:$ETIQUETA app/frontend
+      - name: Publicar las imágenes (docker push)
+        run: |
+          docker push $REGISTRO/platform/demo-api:$ETIQUETA
+          docker push $REGISTRO/platform/demo-web:$ETIQUETA
+          echo "### Imagen publicada: \`$ETIQUETA\`" >> $GITHUB_STEP_SUMMARY
+
+  desplegar-dev:
+    name: 3. Desplegar a Dev
+    needs: construir
+    runs-on: ubuntu-latest
+    environment:
+      name: dev
+      url: ${{ steps.desplegar.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: desplegar
+        name: Encender la imagen en Dev
+        run: bash .github/desplegar.sh dev
+
+  desplegar-qa:
+    name: 4. Desplegar a QA
+    needs: desplegar-dev
+    runs-on: ubuntu-latest
+    environment:
+      name: qa
+      url: ${{ steps.desplegar.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: desplegar
+        name: Encender la misma imagen en QA
+        run: bash .github/desplegar.sh qa
+
+  desplegar-produccion:
+    name: 5. Desplegar a Producción (requiere aprobación)
+    needs: desplegar-qa
+    runs-on: ubuntu-latest
+    # Este ambiente tiene un revisor obligatorio: el pipeline se detiene
+    # aquí hasta que una persona apruebe.
+    environment:
+      name: produccion
+      url: ${{ steps.desplegar.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - id: desplegar
+        name: Encender la misma imagen en Producción
+        run: bash .github/desplegar.sh prod
