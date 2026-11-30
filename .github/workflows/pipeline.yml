@@ -13,6 +13,12 @@ permissions:
   id-token: write   # GitHub se identifica ante Azure sin contraseñas guardadas
   contents: read
 
+# Si llega un cambio nuevo mientras otro sigue en curso o esperando aprobación,
+# el anterior se cancela. Así nunca queda pendiente de aprobar una versión vieja.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   # El número de build lo pone el pipeline: sube solo en cada ejecución.
   ETIQUETA: 1.0.0-b${{ github.run_number }}
